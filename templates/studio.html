@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8">
+<title>Studio · Sally Local Drive</title><link rel="icon" href="/logo.png">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui;color:#142c4a;background:#f3f7fe}header{background:#071b36;color:white}header div,main{max-width:1200px;margin:auto;padding:18px}header div,.line,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header img{width:48px;border-radius:14px}header b{font-size:19px;flex:1}header a{color:#b2e7ff}nav{flex-wrap:nowrap;overflow:auto;padding:12px 0}nav a,.pill{white-space:nowrap;background:#e0ebff;padding:10px 15px;border-radius:22px}nav .on,button,.button{background:#125edc;color:white}a{color:#095acb;text-decoration:none}a:hover{text-decoration:underline}input,button,select,textarea,.button{border:1px solid #afc5e1;font:inherit;padding:10px 13px;border-radius:12px;max-width:100%}button,.button{border:0;cursor:pointer}button:hover{background:#0049ae}input[type=checkbox]{width:20px;height:20px;accent-color:#155dcc;vertical-align:middle}.grow{flex:1;min-width:110px}input[type=number]{width:83px}h1,h2,p{margin:10px 0;overflow-wrap:anywhere}h1{font-size:26px}h2{font-size:19px}.box,details,article{border:1px solid #d6e2f4;border-radius:16px;background:white;padding:17px;margin:12px 0;overflow-wrap:anywhere}summary{font-weight:650;cursor:pointer;color:#124779}summary+*,form>*{margin-top:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:12px}.grid article{padding:10px;margin:0;min-width:0}article img,.doc{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#e1edff}.doc{display:grid;place-items:center;font-size:18px;color:#315695}article a{display:block;font-weight:600}article label{display:flex;gap:6px;align-items:center}small{color:#486380}textarea,pre{width:100%;white-space:pre-wrap;word-break:break-word}pre{max-height:290px;overflow:auto}.hero{max-height:52vh;max-width:100%;margin:auto;display:block;border-radius:14px}.message{padding:12px;background:#c4e9ff;border-radius:12px}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:15px}.spacer{margin:18px 0}.split{background:#e8f2ff;padding:9px 12px;border-radius:10px}.short{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}button.alt{background:#dceaff;color:#094493}label{display:inline-block;margin:6px 4px}form{margin:0}.line input[type=search]{min-width:110px}
+</style>{% include 'appearance.html' %}</head>
+{% macro secure() %}<input type="hidden" name="nonce" value="{{nonce}}">{% endmacro %}
+{% macro target(id) %}{{secure()}}<input type="hidden" name="key" value="{{id}}">{% endmacro %}
+{% macro notesbox(id,entries,guestmode=false) %}
+{% for author,body,stamp in entries %}<p class="split"><b>{{author}}</b> · {{body}}</p>{% endfor %}
+<form method="post">{{target(id)}}{% if guestmode %}<input name="author" placeholder="Display name" maxlength="50">{% endif %}
+<textarea name="body" rows="2" maxlength="2000" required placeholder="Add a comment"></textarea><button name="action" value="comment">Post comment</button></form>
+{% endmacro %}
+{% macro write(id,body) %}<form method="post">{{target(id)}}<textarea name="body" rows="10" maxlength="190000">{{body}}</textarea><button name="action" value="write">Save new version</button></form>{% endmacro %}
+<body><header><div><img src="/logo.png" alt=""><b>Sally Local Drive</b>{% if not guest %}<a href="/family">{{ "Shared" if session.team else session.name }} · Family</a><a href="/">Files</a><a href="/?tab=gallery">Gallery</a><a href="/studio">Studio</a><form action="/logout" method="post"><button>Sign out</button></form>{% endif %}</div></header><main>{% include 'choices.html' %}
+{% if guest %}
+<h1>{{guest.title}}</h1><p>Shared on this network · {{guest.permission|title}} access</p>
+<div class="cols">{% for f in rows %}<section class="box"><h2>{{f.name}}</h2>{% if f.media %}<img class="hero" loading="lazy" src="{{url_for('guest',token=token,key=f.id,action='thumb')}}" alt="Preview">{% endif %}
+<p><a href="{{url_for('guest',token=token,key=f.id,action='download')}}">Download · {{f.size|filesizeformat}}</a></p>
+{% if f.editable!=none %}{{write(f.id,f.editable)}}{% endif %}{% if guest.permission!='view' %}{{notesbox(f.id,f.notes,true)}}{% endif %}</section>{% endfor %}</div>
+{% else %}
+<datalist id="albums">{% for a in albums %}<option value="{{a}}">{% endfor %}</datalist>
+<datalist id="folders">{% for a in folders %}<option value="{{a}}">{% endfor %}</datalist>
+{% for msg in get_flashed_messages() %}<p class="message">{{msg}}</p>{% endfor %}
+{% if row %}
+<a href="/studio">‹ All items</a><h1>{{row.name}}</h1><p>{{row.rel}} · {{row.date.strftime('%d %b %Y')}} · {{row.size|filesizeformat}}</p>
+{% if row.kind=='Photos' %}<img class="hero" src="{{url_for('item',key=row.id,action='view')}}" alt="Original">
+{% elif row.kind in ['Audio','Videos'] %}<video class="hero" controls src="{{url_for('item',key=row.id,action='view')}}"></video>{% endif %}
+<form method="post" class="line">{{target(row.id)}}<a class="button" href="{{url_for('item',key=row.id,action='download')}}">Download</a>
+<button name="action" value="{{'unfavorite' if row.favorite else 'favorite'}}">{{'★ Remove favorite' if row.favorite else '☆ Favorite'}}</button>
+<button class="alt" name="action" value="{{'restore' if row.hidden else 'hide'}}">{{'Unarchive' if row.hidden else 'Archive in Studio'}}</button></form>
+{% if row.kind=="Photos" %}<details><summary>Identify a pet</summary><form method="post">{{target(row.id)}}<p>Use a photo of one animal. Suggestions use visual similarity and may confuse pets with similar backgrounds.</p><input name="pet" maxlength="60" placeholder="Pet name"><button name="action" value="pet">Save example</button></form></details>{% endif %}
+{% if row.kind=="Videos" %}<form class="box" method="post">{{target(row.id)}}<label>Start (sec)<input type="number" step="0.1" min="0" value="0" name="start"></label><label>End (sec)<input type="number" step="0.1" min="0" required name="end"></label><label>Mute<input name="mute" value="true" type="checkbox"></label><button name="action" value="trim">Save clip</button></form>{% endif %}
+{% if g.user.owner and not session.team %}<details><summary>External tools · sends data off this PC</summary><form method="post">{{target(row.id)}}<p>Gemini receives a photo preview or extracted text and your prompt. Web lookup uses Google Search. Google Drive receives a copy of the document. Zapier receives its name, size and type. Accounts must be configured first.</p>
+<textarea name="prompt" placeholder="Question, reconstruction or edit instructions"></textarea><button name="action" value="ask">Ask Gemini</button> <button name="action" value="lookup">Web lookup</button> {% if row.kind=="Photos" %}<button name="action" value="generate">Generate edited copy</button>{% endif %} <button name="action" value="google">Export to Google</button> <button name="action" value="pull">Import Google edits</button> <button name="action" value="zapier">Send metadata to Zapier</button></form></details>{% endif %}
+<div class="cols"><div>
+{% if row.kind=='Photos' %}<details open><summary>Photo editor</summary><form method="post">{{target(row.id)}}
+<input name="instruction" style="width:100%" placeholder="Try bright, vivid, rotate, square or sharpen"><small>Quick commands also include black and white, remix and unblur.</small>
+<p>{% for k in ['brightness','contrast','color'] %}<label>{{k|title}} <input type="number" min="0.1" max="2" step="0.1" value="1" name="{{k}}"></label>{% endfor %}</p>
+{% for key,title in [('turn','Rotate 90°'),('square','Square crop'),('sharp','Sharpen'),('mono','Black and white'),('remix','Posterize'),('small','Storage saver')] %}<label><input type="checkbox" name="{{key}}">{{title}}</label>{% endfor %}
+<details><summary>Erase or crop a rectangle</summary><p>Enter percentages from the top left after rotation and square crop.</p>{% for key,title in [('x','Left'),('y','Top'),('w','Width'),('h','Height')] %}<label>{{title}} <input name="{{key}}" type="number" min="0" max="100" value="{{25 if key in 'wh' else 0}}">%</label>{% endfor %}
+<p><label><input type="checkbox" name="erase">Erase using nearby pixels</label><label><input type="checkbox" name="crop">Crop to area</label></p></details>
+<button name="action" value="photo">Save edited copy</button></form></details>{% endif %}
+{% if office %}<details open><summary>Edit Office text and numbers</summary><p>Up to 250 fields. Shared strings affect every cell using that value. Formulas are read-only.</p><form method="post">{{target(row.id)}}{% for k,label,val in office %}<label>{{label}} <input name="{{k}}" value="{{val}}"></label>{% endfor %}<p><button name="action" value="office">Save new version</button></p></form></details>{% endif %}
+{% if text!=none %}<details open><summary>Edit text or CSV</summary><form method="post" id="draft" data-url="{{url_for('draft',key=row.id)}}">{{target(row.id)}}<p>Changes sync to the shared draft every few seconds. Save a version to keep a separate file.</p><textarea name="body" rows="9">{{text}}</textarea><output>Connecting…</output><button type="button" hidden>Load their version</button><p><button name="action" value="write">Save new version</button></p></form><script src="/drafts.js" defer></script></details>{% endif %}
+<details open><summary>Content & lookup</summary>
+{% if row.people %}<p>People · {{row.people|join(', ')}}</p>{% endif %}
+{% if row.info.tags %}<p>Suggested labels · {{row.info.tags}}</p>{% endif %}
+{% if row.info.place %}<p>GPS · {{row.info.place}}</p>{% endif %}
+{% if extracted %}<h2>Detected contact details</h2>{% for result in extracted %}<p>{{result}}</p>{% endfor %}{% endif %}
+{% if summary %}<h2>Key passages</h2><p>{{summary}}</p>{% endif %}
+{% if row.info.text %}<pre>{{row.info.text}}</pre>{% else %}<p>{{state}} · Text appears for supported files.</p>{% endif %}</details>
+</div><div>
+<details open><summary>Organize</summary>
+<form method="post">{{target(row.id)}}<input name="album" list="albums" value="{{row.album}}" placeholder="Album name"><button name="action" value="album">Save album</button></form>
+<form method="post">{{target(row.id)}}<input name="tags" value="{{row.tags}}" placeholder="Tags or place"><button name="action" value="tags">Save tags</button></form>
+<form method="post">{{target(row.id)}}<input name="folder" list="folders" placeholder="Folder/subfolder" required><input name="name" value="{{row.name}}"><button name="action" value="copy">Save a copy</button></form></details>
+<details open><summary>Versions</summary>{% for version in family %}<p><a href="{{url_for('studio',item=version.id)}}">{{version.rel}}</a> · <a href="{{url_for('item',key=version.id,action='download')}}">Restore</a></p>{% else %}<p>No other versions found.</p>{% endfor %}</details>
+<details><summary>Share this item</summary><form method="post">{{target(row.id)}}{% include 'permissions.html' %}</form></details>
+<details open><summary>Comments</summary>{{notesbox(row.id,notes)}}</details>
+</div></div>
+{% else %}
+<div class="line"><h1 class="grow">Studio</h1><small>{{free|filesizeformat}} free · {{state}}</small><a href="/studio?mode=upload" class="button">+ Add</a></div>
+<form class="line"><input class="grow" name="q" type="search" placeholder="Search people, objects, years, places or text" value="{{q}}"><button>Search</button></form>
+<nav>{% for key in ['recent','photos','favorites','albums','documents','places','stacks','memories','recap','rules','links','archive'] %}<a class="{{'on' if mode==key}}" href="/studio?mode={{key}}">{{key|title}}</a>{% endfor %}</nav>
+{% if mode=='upload' %}
+<div class="cols"><section class="box"><h2>Upload to PC</h2><form method="post" enctype="multipart/form-data">{{secure()}}<input type="file" multiple name="files" required><input name="folder" list="folders" value="Uploads" required>
+<p><label><input type="checkbox" name="saver">Storage saver for photos · 1920 px JPEG</label></p><button name="action" value="upload">Upload</button></form><p>Original quality by default. Up to 150 MB per browser upload. Use Android Backup for larger transfers.</p>
+<h2>Scan a document</h2><form method="post" enctype="multipart/form-data">{{secure()}}<input type="file" name="files" accept="image/*" capture="environment" required><input name="folder" list="folders" value="Scans"><button name="action" value="scan">Save searchable scan</button></form></section>
+<section class="box"><h2>New folder</h2><form method="post">{{secure()}}<input name="folder" required placeholder="Projects/Travel"><button name="action" value="folder">Create</button></form>
+<h2>New document</h2><form method="post">{{secure()}}<input name="folder" value="Documents" list="folders"><input name="name" placeholder="Name"><textarea rows="7" name="body" required></textarea><button name="action" value="new">Save note</button></form></section></div>
+{% elif mode=='rules' %}
+<section class="box"><h2>Automatic albums</h2><p>File names, recognized text, suggested objects and named faces can trigger a rule. The first matching rule assigns an album to unassigned items, including older files. Live album links include newly assigned matches.</p>
+<form method="post">{{secure()}}<input name="term" placeholder="Match phrase" required><input name="album" placeholder="Album name" list="albums" required><button name="action" value="rule">Create rule</button></form></section>
+{% for id,term,destination in rules %}<form class="box line" method="post">{{secure()}}<input type="hidden" name="rule" value="{{id}}"><b class="grow">{{term}} → {{destination}}</b><button name="action" value="remove_rule">Stop rule</button></form>{% endfor %}
+{% elif mode=='links' %}
+<h2>Shared links</h2><p>Anyone with a link on your network can use its permissions. Use the PC’s LAN address in place of 127.0.0.1 on another device.</p>
+{% for token,s in links.items() %}<section class="box"><b>{{s.title}}</b> · {{s.permission}} · {{'Expired' if s.expires<now else 'Active'}}
+<p><a href="/s/{{token}}/feed.json">Automation feed (JSON)</a></p><p><input style="width:100%" readonly value="{{url_for('guest',token=token,_external=true)}}"></p>
+<form method="post">{{secure()}}<input type="hidden" name="token" value="{{token}}"><button name="action" value="revoke">Revoke access</button></form></section>
+{% else %}<p>Select files to share from Recent.</p>{% endfor %}
+{% else %}
+{% if mode=='albums' %}<div class="line">{% for a in albums %}<a class="pill" href="{{url_for('studio',mode='albums',album=a)}}">{{a}}</a>{% endfor %}</div>{% endif %}
+{% if mode=='recap' %}<form><input type="hidden" name="mode" value="recap"><input type="number" name="year" value="{{year}}"><button>Show year</button></form><form method="post">{{secure()}}<input type="hidden" name="year" value="{{year}}"><button name="action" value="autorecap">Create automatic year in review</button></form>{% endif %}
+{% if mode=='memories' %}<p>This month across the years</p>{% endif %}
+{% if mode=='stacks' %}<p>Photos with similar visual fingerprints are grouped together. Check each image before taking action.</p>{% endif %}
+{% if mode=='archive' %}<p>Archived items are hidden in Studio and Android. Originals remain available in the PC file browser.</p>{% endif %}
+<form method="post">{{secure()}}
+<details><summary>Organize selected items</summary><input list="albums" name="album" placeholder="Album name"><button name="action" value="album">Assign album</button>
+<button name="action" value="favorite">Favorite</button><button name="action" value="unfavorite">Unfavorite</button>
+<button name="action" value="{{'restore' if mode=='archive' else 'hide'}}">{{'Unarchive' if mode=='archive' else 'Archive'}}</button>
+<p><input list="folders" name="folder" placeholder="Folder/subfolder"><button name="action" value="copy">Copy into folder</button></p></details>
+<details><summary>Create from selected photos</summary><p>Choose up to 24 photos below. Videos are silent.</p><button name="action" value="collage">Collage</button> <button name="action" value="animation">Animated GIF</button> <button name="action" value="highlight">Highlight video</button></details>
+<details><summary>Share with a person or team</summary><p><select name="scope"><option value="selected">Selected items</option><option value="album">Live album</option><option value="folder">Live folder</option></select></p><p>For live sharing, enter the folder or album name in Organize above. Future additions are included.</p>{% include 'permissions.html' %}</details>
+<p>{{count}} results · Tap a name to edit or see versions.</p>
+<div class="grid">{% for r in rows %}<article>
+<a href="{{url_for('studio',item=r.id)}}">{% if r.media %}<img loading="lazy" alt="{{r.kind}}" src="{{url_for('item',action='thumb',key=r.id)}}">{% else %}<span class="doc">{{r.kind}}</span>{% endif %}<div class="short">{{'★ ' if r.favorite}}{{r.name}}</div></a>
+<label><input type="checkbox" name="key" value="{{r.id}}"><small>{{r.date.strftime('%d %b %Y')}}</small></label>
+<div class="short"><small>{{r.album or r.rel}}</small></div></article>{% endfor %}</div></form>
+<p class="line">{% if page %}<a href="{{url_for('studio',mode=mode,page=page-1,q=q,album=album,year=year)}}">Previous</a>{% endif %}{% if count>(page+1)*48 %}<a href="{{url_for('studio',mode=mode,page=page+1,q=q,album=album,year=year)}}">Next</a>{% endif %}</p>
+{% endif %}{% endif %}{% endif %}</main></body></html>

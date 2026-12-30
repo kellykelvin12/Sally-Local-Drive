@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sally Local Drive</title><link rel="icon" href="/logo.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f7ff;color:#102b50;font:16px/1.5 system-ui}header{background:#061a34;color:white}header div,main{max-width:1120px;margin:auto;padding:22px}header div,nav,.bar,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header b{font-size:21px;flex:1}header img{width:55px;border-radius:50%}header a{color:#c9e5ff}a{color:#075bd7;text-decoration:none}a:hover{text-decoration:underline}input,button,.btn{padding:12px 18px;font:inherit;border:1px solid #bdd0ea;border-radius:14px;background:white;color:#143561;min-width:0}button,.btn{border:none;background:#105ad8;color:white;cursor:pointer}nav .active{color:#55e2ff;border-bottom:2px solid}form{margin:0}input,.grow{flex:1;min-width:0;overflow-wrap:anywhere}.panel,.row,.tile{background:white;border:1px solid #dae6fa;border-radius:18px;padding:18px;margin:10px 0}.panel{max-width:620px;margin:5vh auto;padding:28px}.login{max-width:440px}.login input,.login button{width:100%;margin:8px 0}h1{font-size:clamp(23px,4vw,32px);overflow-wrap:anywhere}small{color:#496486}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}.tile{padding:0;overflow:hidden;margin:0}.tile img{width:100%;aspect-ratio:1;object-fit:cover;background:#dfebff}.tile span{display:block;padding:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.viewer{display:block;max-width:100%;max-height:68vh;margin:18px auto}pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}details{margin-top:25px}summary{cursor:pointer;color:#075bd7}strong{color:#ab2245}
+</style>{% include 'appearance.html' %}</head><body>
+<header><div><img src="/logo.png" alt="Sally Local Drive"><b>Sally Local Drive</b>
+{% if not login %}<nav><a href="/family">{{ "Shared" if session.team else session.name }} · Family</a><a href="/studio">Studio</a>{% for t in ['files','gallery','about'] %}<a class="{{ 'active' if t==tab }}" href="/?tab={{t}}">{{t|title}}</a>{% endfor %}</nav><form method="post" action="/logout"><button>Sign out</button></form>{% endif %}</div></header>
+<main>{% include 'choices.html' %}
+{% if login %}
+<section class="panel login"><small>SALLY ENTERPRISES</small><h1>Open your drive</h1><p>Sign in with your personal Sally Local Drive account.</p>
+{% if wrong %}<strong>Sign-in failed. Check your details or wait 90 seconds.</strong>{% endif %}
+<form method="post"><input name="name" required placeholder="Username" autocomplete="username"><input type="password" name="password" required placeholder="Password" autocomplete="current-password"><button>Sign in</button></form></section>
+{% elif about %}
+<section class="panel about">
+<style>
+.about .bar{flex-wrap:nowrap}
+.about .bar img{border-radius:50%;width:68px}
+.about details{padding:14px;border:1px solid var(--edge);border-radius:14px}
+.about summary{font-weight:600}
+.about .contact{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);align-items:center;gap:6px 14px;padding:14px 0;border-top:1px solid var(--edge)}
+.about .contact a{font-weight:600;overflow-wrap:anywhere}
+.about .contact small{grid-column:2}
+@media(max-width:520px){main:has(.about){padding:12px}.panel.about{padding:18px;margin:14px auto}.about .contact{grid-template-columns:minmax(0,1fr)}.about .contact small{grid-column:1}}
+</style>
+<h1>About Sally Local Drive</h1>
+<div class="bar"><img src="/developer.png" alt="Sally Enterprises"><p>Developed by <b>Sally Enterprises</b></p></div>
+<details><summary>Optional donations</summary>
+{% for block in about.split('OPTIONAL DONATIONS')[1].split('CONTACT AND SUPPORT')[0].strip().split('\n\n') %}
+<p>{% if loop.index<=2 %}<b>{{block.splitlines()[0]}}</b><br>{{block.splitlines()[1]}}{% else %}{{block}}{% endif %}</p>
+{% endfor %}</details>
+<h2>Contact and support</h2>
+{% for block in about.split('CONTACT AND SUPPORT')[1].strip().split('\n\n') %}
+{% set fields=block.split() %}{% set url=fields[-1] %}
+<div class="contact"><b>{{'Website' if loop.last else fields[0]}}</b>
+<a href="{{'mailto:' if fields[0]=='Email' else ''}}{{url}}">{{'Free download' if loop.last else url if fields[0]=='Email' else fields[2] if loop.first else fields[1]}}</a>
+{% if loop.first %}<small>Kenya · {{fields[4]}}<br>International · {{fields[6]}}</small>{% endif %}
+</div>{% endfor %}
+</section>
+{% elif tab=='open' %}
+<h1>{{name}}</h1><a href="{{ url_for('studio',item=key) }}">Details, editing and sharing →</a>
+{% if kind=='Photos' %}<img class="viewer" alt="Preview unavailable" src="{{url_for('item',action='view',key=key)}}">
+{% elif kind in ['Videos','Audio'] %}<video controls class="viewer" src="{{url_for('item',action='view',key=key)}}"></video>{% endif %}
+<a class="btn" href="{{url_for('item',action='download',key=key)}}">Download original</a>
+{% else %}
+<h1>{{'Gallery' if tab=='gallery' else folder or 'Files'}}</h1>
+<form class="bar"><input type="hidden" name="tab" value="{{tab}}"><input name="q" value="{{query}}" placeholder="Search all {{tab}}" aria-label="Search"><button>Search</button>{% if query %}<a href="/?tab={{tab}}">Clear</a>{% endif %}</form>
+{% if folder %}<p><a href="{{url_for('index',folder=parent)}}">← Up one folder</a></p>{% endif %}
+{% for sub in folders %}<a class="row" href="{{url_for('index',folder=prefix+sub)}}"><b class="grow">{{sub}}</b>Folder ›</a>{% endfor %}
+{% if not rows and not folders %}<p>No matching backups.</p>{% endif %}
+{% if tab=='gallery' %}<p></p><div class="grid">{% endif %}
+{% for f in rows %}
+{% if tab=='gallery' %}<a class="tile" href="{{url_for('item',action='open',key=f.key)}}"><img loading="lazy" alt="{{f.kind}}" src="{{url_for('item',action='thumb',key=f.key)}}"><span>{{'▶ ' if f.kind=='Videos'}}{{f.name}}</span></a>
+{% else %}<div class="row"><div class="grow"><a href="{{url_for('item',action='open',key=f.key)}}">{{f.name}}</a><br><small>{{f.kind}} · {{f.size|filesizeformat}}</small></div><a href="{{url_for('item',action='download',key=f.key)}}">Download</a></div>{% endif %}
+{% endfor %}
+{% if tab=='gallery' %}</div>{% endif %}
+<p class="bar">{% if page %}<a href="{{url_for('index',tab=tab,q=query,folder=folder,page=page-1)}}">← Previous</a>{% endif %}{% if more %}<a href="{{url_for('index',tab=tab,q=query,folder=folder,page=page+1)}}">Next →</a>{% endif %}</p>
+{% endif %}
+</main></body></html>
+

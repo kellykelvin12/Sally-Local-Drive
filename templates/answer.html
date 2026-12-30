@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sally Local Drive · Result</title>
+<style>body{font:17px/1.6 system-ui;background:#eff6ff;color:#12294a;margin:auto;padding:30px;max-width:760px}section{white-space:pre-wrap;overflow-wrap:anywhere;padding:24px;border-radius:18px;background:white;margin-top:20px}</style>{% include 'appearance.html' %}{% include 'choices.html' %}
+<a href="{{url_for('studio',item=key)}}">← Back to Studio</a>
+<section>{{answer|urlize(target='_blank',rel='noopener noreferrer')}}</section>

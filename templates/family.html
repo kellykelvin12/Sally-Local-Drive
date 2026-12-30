@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family · Sally Local Drive</title>
+<style>body{background:#eff5ff;color:#0f315b;font:16px/1.55 system-ui;max-width:760px;margin:auto;padding:20px}section{margin:18px 0;background:white;padding:22px;border-radius:20px}a{color:#105ad8}input,button{font:inherit;padding:10px;border:1px solid #c6dbff;border-radius:12px;margin:4px;max-width:90%}button{background:#145ad4;color:white;cursor:pointer}b{font-size:30px;letter-spacing:.14em}small{display:block}h2{margin:4px 0}form{margin:8px 0}
+section form{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+section form :is(input,button){margin:0;max-width:100%}
+section form input{flex:1 1 13rem;width:100%}
+section .member{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-top:16px}
+.member label{display:grid;gap:6px;font-weight:600;min-width:0}
+.member input,.member small{font-weight:400}
+.member .quota{grid-column:1/-1}
+.member .quota input{max-width:16rem}
+.member button{justify-self:start;grid-column:1/-1}
+@media(max-width:580px){body{padding:12px}section{padding:16px}section .member{grid-template-columns:minmax(0,1fr)}.member button,.member .quota input{width:100%;max-width:none}}
+</style>{% include 'appearance.html' %}{% include 'choices.html' %}
+{% macro token() %}<input type="hidden" name="nonce" value="{{nonce}}">{% endmacro %}
+<a href="/">← Files</a> · <a href="/studio">Studio</a><h1>{{user.name}} · Family</h1>
+{% for m in get_flashed_messages() %}<p>{{m}}</p>{% endfor %}
+<section><h2>{{"Shared family drive" if session.team else "Personal drive"}}</h2>
+<form method="post">{{token()}}<button name="action" value="personal">My files</button><button name="action" value="team">Family drive</button></form>
+<p>Everyone with an enabled account can add files and create versions in the family drive. Phone backups go to each person’s own drive.</p></section>
+<section><h2>Pair an Android device</h2><p>Generate a code for your own account. Confirm the PC check on your phone matches <strong>{{pin}}</strong>.</p>
+{% if pair %}<b>{{pair}}</b><small>One use · Expires in five minutes</small>{% endif %}
+<form method="post">{{token()}}<button name="action" value="pair">New pairing code</button></form></section>
+<section><h2>Household</h2>
+{% for u in users %}<p>{{u.name}} · {{'Owner' if u.owner else 'Member'}} · {{'Active' if u.enabled else 'Disabled'}} · {{u.quota|string+' GiB' if u.quota else 'No personal limit'}}</p>
+{% if user.owner and not u.owner %}<form method="post">{{token()}}<input type="hidden" name="name" value="{{u.name}}"><button name="action" value="{{'disable' if u.enabled else 'enable'}}">{{'Disable' if u.enabled else 'Enable'}}</button></form>
+<details><summary>Reset password and enable</summary><form method="post">{{token()}}<input type="hidden" name="name" value="{{u.name}}"><input name="password" type="password" required minlength="10" placeholder="New password"><button name="action" value="reset">Reset</button></form></details>{% endif %}
+{% endfor %}
+{% if user.owner %}<h2>Add family member</h2><form method="post" class="member">{{token()}}
+<label>Username<input name="name" required autocomplete="off"></label>
+<label>Password<input name="password" type="password" required minlength="10" placeholder="At least 10 characters" autocomplete="new-password"></label>
+<label class="quota">Storage limit (GiB)<input type="number" min="0" value="0" name="quota" aria-describedby="quota-help"><small id="quota-help">Enter 0 to use all available disk space.</small></label>
+<button name="action" value="create">Create account</button></form>{% endif %}</section>
+<section><h2>Account access</h2><form method="post">{{token()}}<input name="current" type="password" required placeholder="Current password"><input name="password" type="password" required minlength="10" placeholder="New password"><button name="action" value="password">Change password and sign out everywhere</button></form>
+<form method="post">{{token()}}<button name="action" value="disconnect">Disconnect all my devices</button></form><form action="/logout" method="post"><button>Sign out here</button></form></section></html>
