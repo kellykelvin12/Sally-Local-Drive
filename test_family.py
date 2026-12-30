@@ -26,6 +26,20 @@ def run():
         other=app.test_client()
         assert login(other,"sally").status_code==302
         assert post(other,action="create",name="hacker",password="test-password").status_code==403
+        import batch_files,zipfile
+        batch=[creations.store(root,["Drafts"],f"note-{i}.txt",str(i).encode()) for i in range(3)]
+        def batch_call(action,keys):
+            return mobile.run(db,"owner",{"fields":{"action":action,"key":keys,"folder":"More"}},None)
+        batch_call("duplicate",batch)
+        assert (root/"More/Drafts/note-1.txt").read_bytes()==b"1"
+        with batch_files.archive(root,batch) as buf:
+            with zipfile.ZipFile(buf) as z:assert len(z.namelist())==3
+        batch_call("trash",batch)
+        assert not catalog.resolve(root,batch[0])
+        tokens=[r["id"] for r in batch_call("trashlist",[])["rows"]]
+        assert len(tokens)==3
+        batch_call("recover",tokens)
+        assert catalog.resolve(root,batch[1]).read_bytes()==b"1"
         private=creations.store(root,["Photos"],"private.txt",b"Only for the owner")
         assert other.get("/item/download/"+private,base_url=base).status_code==404
         assert post(other,action="team").status_code==302

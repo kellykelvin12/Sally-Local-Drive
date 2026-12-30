@@ -58,6 +58,12 @@ def directory(value):
     if not 1<=len(parts)<=40:raise ValueError("Choose a shorter path")
     return [catalog.clean(p) for p in parts]
 
+def navigation(rows,field,key,link,back):
+    pos=next((i for i,r in enumerate(rows) if r[field]==key),-1)
+    return dict(back=back(max(0,pos)),position=pos+1,count=len(rows),
+        prev=link(rows[pos-1][field]) if pos>0 else None,
+        next=link(rows[pos+1][field]) if 0<=pos<len(rows)-1 else None)
+
 def browser(drive,app):
     @app.before_request
     def csrf_guard():
@@ -130,7 +136,12 @@ def browser(drive,app):
         folders.update(r["rel"].rsplit("/",1)[0] for r in rows if "/" in r["rel"])
         with catalog.db(root) as c:rules=c.execute("SELECT id,phrase,album FROM rules").fetchall()
         extracted=re.findall(r"[\w.+-]+@[\w.-]+\.\w+|https?://[^\s]+|[+]?[0-9][0-9 ()-]{7,}[0-9]",row["info"].get("text",""))[:25] if row else []
-        return render_template("studio.html",office=office,rules=rules,extracted=extracted,mode=mode,q=query,album=album,rows=visible[page*48:page*48+48],row=row,
+        nav=None
+        if row:
+            params=dict(mode=mode,q=query,album=album,year=request.args.get("year",now.year,type=int))
+            nav=navigation(visible,"id",item,lambda k:url_for("studio",item=k,**params),
+                lambda n:url_for("studio",page=n//48,_anchor="file-"+item,**params))
+        return render_template("studio.html",nav=nav,office=office,rules=rules,extracted=extracted,mode=mode,q=query,album=album,rows=visible[page*48:page*48+48],row=row,
             albums=sorted({r["album"] for r in rows if r["album"] and not r["hidden"]}),folders=sorted(folders),
             year=request.args.get("year",now.year,type=int),count=len(visible),page=page,state=smart.state,notes=notes(root,item) if row else [],
             text=text,summary=smart.summary(row["info"].get("text","")) if row else "",family=family,

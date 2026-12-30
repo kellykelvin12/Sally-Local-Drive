@@ -120,12 +120,15 @@ class MainActivity:ComponentActivity() {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(18.dp)) {
                                 Text(if(active) "Automatic backups on" else "Backups off",style=MaterialTheme.typography.titleMedium)
+                                info.substringBefore("% ·").toIntOrNull()?.let { pct ->
+                                    LinearProgressIndicator(progress={pct/100f},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp))
+                                }
                                 Text(info)
                             }
                         }
                         Text("Your PC",style=MaterialTheme.typography.titleLarge)
                         if(account.isBlank()) {
-                            Text("In Sally Local Drive on the PC choose New code, or sign in and choose Family → New pairing code.")
+                            Text("Owner: click New code on Windows. Family members: sign in with your own account at the PC’s HTTPS address, then choose Family → New pairing code. Each phone needs its own code.")
                             OutlinedTextField(ip,{ip=it.trim()},Modifier.fillMaxWidth(),enabled=!pairing,label={Text("PC IPv4 address")},singleLine=true)
                             OutlinedTextField(code,{code=it.trim().uppercase().take(6)},Modifier.fillMaxWidth(),enabled=!pairing,label={Text("6-character code")},singleLine=true)
                             Button({

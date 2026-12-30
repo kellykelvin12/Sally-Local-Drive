@@ -35,7 +35,7 @@ class Library(val context:Context,val team:Boolean=false) {
         }
         error("Invalid receiver reply")
     }
-    private suspend fun <T> request(op:String,id:String="",name:String="",fields:JSONObject?=null,upload:File?=null,read:suspend (InputStream)->T):T =
+    private suspend fun <T> request(op:String,id:String="",name:String="",fields:JSONObject?=null,upload:File?=null,progress:((String)->Unit)?=null,read:suspend (InputStream)->T):T =
         withContext(Dispatchers.IO) {
             val prefs=context.settings()
             val code=prefs.getString("code","")!!.split("-")
@@ -52,21 +52,35 @@ class Library(val context:Context,val team:Boolean=false) {
                 out.write((JSONObject().put("op",op).put("id",id).put("name",name).put("fields",fields).put("team",team).put("bytes",upload?.length() ?: 0L).toString()+"\n").toByteArray())
                 upload?.inputStream()?.use { src ->
                     val buffer=ByteArray(131072)
+                    val meter=TransferMeter(upload.length())
+                    var sent=0L
                     while(true) {
                         val n=src.read(buffer)
                         if(n<0)break
                         check(context.driveHost()==host) { "Connection changed. Retry upload." }
                         out.write(buffer,0,n)
+                        sent+=n
+                        meter.update(sent,n.toLong(),upload.name)?.let { progress?.invoke(it) }
                     }
                 }
                 out.flush()
                 read(input)
             }
         }
-    suspend fun studioCall(fields:JSONObject,upload:File?=null)=request("studio",fields=fields,upload=upload) {
+    suspend fun studioCall(fields:JSONObject,upload:File?=null,progress:((String)->Unit)?=null)=request("studio",fields=fields,upload=upload,progress=progress) {
         val reply=JSONObject(it.line(32*1024*1024))
         check(!reply.has("error")) { reply.optString("error") }
         reply
+    }
+    suspend fun inventory():Map<Long,Set<String>> = request("inventory") { input ->
+        val index=mutableMapOf<Long,MutableSet<String>>()
+        while(true){
+            currentCoroutineContext().ensureActive()
+            val row=JSONObject(input.line())
+            if(row.optBoolean("end"))break
+            index.getOrPut(row.getLong("size")){mutableSetOf()}.add(row.getString("digest"))
+        }
+        index
     }
     var peopleStatus="People"
     suspend fun mark(file:Remote,op:String,value:String)=request(op,file.id,value) { check(JSONObject(it.line()).getBoolean("ok")) }
@@ -110,6 +124,7 @@ class Library(val context:Context,val team:Boolean=false) {
         val dir=File(context.cacheDir,"views/"+file.id.take(24)).apply { mkdirs() }
         val target=File(dir,file.name)
         check(file.name !in listOf(".","..","") && target.canonicalFile.parentFile==dir.canonicalFile)
+        if(withContext(Dispatchers.IO){target.isFile && target.length()==file.size && target.inputStream().use {sameBytes(it,file.size,file.id)}})return@withPermit target
         val temp=File(context.cacheDir,"partial-"+MessageDigest.getInstance("SHA-256").digest(file.id.toByteArray()).hex())
         val offset=temp.length().takeIf { it<=file.size } ?: 0L
         val route=context.requireDriveHost()

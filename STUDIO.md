@@ -35,3 +35,13 @@ Android **Gallery** and **Files** access the PC directly. **Studio** and **Scan 
 ## Privacy and limits
 
 Folder choices, identities, face features, OCR results, link permissions, comments and tags remain on the PC in the per-user .localbackups directory. Protect this folder with the same care as the files. Choose a private, dedicated destination. Keep both ports on trusted networks only. This is an unsigned local build, not a hosted cloud service. Keep another verified backup.
+
+## Phone files, playback and batch actions
+
+- **Phone** browses shared storage, including files outside your backup folders. On Android 11 and later, allow all-files access if you want this view. You can leave it disabled and still back up selected folders. Android restricts some folders even with permission.
+- A colored tick means matching file contents were found in the connected personal PC library. A circle means no match, and a question mark means the status is unknown. Refresh after a backup. Status checks use the PC catalog and do not re-read the PC disk for corruption.
+- **Play** checks the original phone file, saved offline copies and the preview cache. If no matching copy is accessible, the app asks before downloading. Use **Phone** or **Offline** to browse when the PC is unavailable. Media support depends on Android codecs.
+- In Gallery or Files, long-press a file or folder and tap additional items. Use date headings to select groups. Scroll the actions sideways for Restore, Copy, Make offline, Favorite or Delete. **Trash** recovers PC backups. Keeping an original in a scheduled phone folder can cause it to upload again.
+- In Phone, long-press a file, select others and choose Copy or Delete. Phone Trash is inside the original folder. Open it, select files and tap Recover. Trash still uses storage.
+- In the browser, check individual items, Shift-click a range, or choose Select page. Download ZIP saves a local copy of the selection. Use Back to return to the list, or Previous and Next to move between files. The keyboard shortcuts are the left and right arrow keys.
+- Backup displays estimated time remaining and finish time after transfers begin. Estimates can change as already backed-up files are skipped or the connection speed changes.

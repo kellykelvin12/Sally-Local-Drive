@@ -75,6 +75,7 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
     var loading by remember {mutableStateOf(false)}
     var result by remember {mutableStateOf(JSONObject())}
     val selected=remember(team){mutableStateListOf<String>()}
+    var order by remember(team){mutableStateOf<List<String>>(emptyList())}
     val detail=id.isNotEmpty()
     val operation=when {
         detail->"details"
@@ -95,7 +96,7 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
         message="Working…"
         scope.launch {
             try {
-                val response=lib.studioCall(f,upload)
+                val response=lib.studioCall(f,upload){value->message=value}
                 message=response.optString("message","Saved")
                 if(response.has("answer")) {
                     message=response.getString("answer")
@@ -105,7 +106,7 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
                     "share"->{tab="Links";id=""}
                     "rule","remove_rule"->{tab="Rules";id=""}
                     "autorecap","upload","scan","new"->tab="Recent"
-                    "hide","restore"->id=""
+                    "hide","restore","trash"->id=""
                 }
                 if(response.optString("item").isNotEmpty())id=response.getString("item")
                 selected.clear()
@@ -129,6 +130,14 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
                 TextButton({back()},enabled=!saving){Text("‹ Back")}
                 Text("Studio",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
                 TextButton({message="";sequence++},enabled=!saving){Text("Refresh")}
+            }
+            if(detail && id in order){
+                val i=order.indexOf(id)
+                Rail {
+                    TextButton({id=order[i-1];message=""},enabled=!saving && i>0){Text("‹ Previous")}
+                    Text("${i+1} / ${order.size}")
+                    TextButton({id=order[i+1];message=""},enabled=!saving && i<order.lastIndex){Text("Next ›")}
+                }
             }
             if(!detail) {
                 Rail {
@@ -188,6 +197,7 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
                     if(selected.isNotEmpty()) {
                         Rail {
                             Button({actions=!actions}) {Text(if(actions)"Hide actions" else "Actions ("+selected.size+")")}
+                            TextButton({selected.clear();selected.addAll(list.map {it.getString("id")})}){Text("Select all")}
                             TextButton({selected.clear();actions=false}){Text("Clear")}
                         }
                         if(actions) Box(Modifier.heightIn(max=260.dp).verticalScroll(rememberScrollState())) {
@@ -198,7 +208,7 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
                         LazyColumn(Modifier.weight(1f)) {
                             items(list,key={it.getString("id")}) {data->
                                 val file=data.file()
-                                Row(Modifier.fillMaxWidth().clickable(enabled=!saving){id=file.id;message=""}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().clickable(enabled=!saving){if(selected.isNotEmpty()){if(!selected.remove(file.id))selected.add(file.id)}else{order=list.map {it.getString("id")};id=file.id;message=""}}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Box(Modifier.size(62.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center) {
                                         if(file.media) Picture(lib,file,false) else Text(file.name.substringAfterLast('.',"File").take(6))
                                     }
@@ -222,6 +232,7 @@ private fun Studio(initial:String,add:Boolean,close:()->Unit) {
 private fun BulkActions(ids:List<String>,team:Boolean,hidden:Boolean,send:(JSONObject)->Unit) {
     var album by remember {mutableStateOf("")}
     var folder by remember {mutableStateOf("")}
+    var confirming by remember {mutableStateOf(false)}
     var role by remember {mutableStateOf("view")}
     var scope by remember {mutableStateOf("selected")}
     var days by remember {mutableStateOf("7")}
@@ -234,11 +245,13 @@ private fun BulkActions(ids:List<String>,team:Boolean,hidden:Boolean,send:(JSONO
                 OutlinedButton({perform(a)}) {Text(when(a){"hide"->"Archive";"restore"->"Unarchive";else->a.replaceFirstChar {it.uppercase()}})}
             }
         }
+        if(!team) TextButton({confirming=true}) { Text("Delete selected",color=MaterialTheme.colorScheme.error) }
+        if(confirming)ConfirmTrash(ids.size,{confirming=false},{confirming=false;perform("trash")})
         if(!team) TextButton({perform("to_team")}) {Text("Copy to shared family drive")}
         Field("Album",album){album=it}
         TextButton({perform("album")}){Text("Assign album")}
         Field("Folder / subfolder",folder){folder=it}
-        TextButton({perform("copy")}){Text("Copy into folder")}
+        TextButton({perform("duplicate")}){Text("Copy into folder")}
         Text("Share a local link",style=MaterialTheme.typography.titleMedium)
         Rail { listOf("selected","folder","album").forEach {FilterChip(scope==it,{scope=it},{Text(it)})} }
         Rail { listOf("view","comment","edit").forEach {FilterChip(role==it,{role=it},{Text(it)})} }
@@ -347,6 +360,23 @@ private fun ToolsPanel(tab:String,data:JSONObject,send:(JSONObject)->Unit) {
 @Composable
 private fun StudioFile(lib:Library,row:JSONObject,data:JSONObject,send:(JSONObject)->Unit,open:(String)->Unit) {
     val file=row.file()
+    var video by remember {mutableStateOf<Uri?>(null)}
+    val playMedia=rememberPlay(lib,file){video=it}
+    video?.let { uri ->
+        androidx.compose.ui.window.Dialog(onDismissRequest={video=null},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            Surface(Modifier.fillMaxSize()){Column(Modifier.safeDrawingPadding()){
+                TextButton({video=null}){Text("‹ Back")}
+                NativePreview(File(file.name),uri)
+            }}
+        }
+    }
+    var preview by remember {mutableStateOf<File?>(null)}
+    var fetching by remember {mutableStateOf(false)}
+    preview?.let { local ->
+        androidx.compose.ui.window.Dialog(onDismissRequest={preview=null},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            Surface(Modifier.fillMaxSize()){LocalViewer(listOf(local),local){preview=null}}
+        }
+    }
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var status by remember {mutableStateOf("")}
@@ -370,6 +400,17 @@ private fun StudioFile(lib:Library,row:JSONObject,data:JSONObject,send:(JSONObje
         Text(file.folder+" · "+Formatter.formatFileSize(ctx,file.size))
         if(file.media) Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(16.dp))) { Picture(lib,file,true) }
         Rail {
+            OutlinedButton({
+                if(file.kind in listOf("Videos","Audio")){playMedia();return@OutlinedButton}
+                fetching=true
+                scope.launch {
+                    try {
+                        preview=lib.download(file){status="Downloading "+(it*100).toInt()+"%"}
+                        status=""
+                    } catch(e:Exception){status=e.message ?: "Unable to open file"}
+                    finally {fetching=false}
+                }
+            },enabled=!fetching){Text("Open")}
             Button({save.launch(file.name)}) {Text("Restore")}
             OutlinedButton({edit=!edit}){Text("Organize / share")}
         }
@@ -496,25 +537,21 @@ private fun PhotoTools(id:String,send:(JSONObject)->Unit) {
 }
 @Composable
 private fun Timeline(file:Remote,lib:Library,send:(JSONObject)->Unit) {
-    var local by remember {mutableStateOf<File?>(null)}
+    var local by remember {mutableStateOf<Uri?>(null)}
     var duration by remember {mutableFloatStateOf(0f)}
     var span by remember {mutableStateOf(0f..1f)}
     var player by remember {mutableStateOf<android.widget.VideoView?>(null)}
-    var note by remember {mutableStateOf("Play and trim")}
     var mute by remember {mutableStateOf(false)}
-    val scope=rememberCoroutineScope()
+    val play=rememberPlay(lib,file){local=it}
     if(local==null) {
-        Button({scope.launch {
-            try {local=lib.download(file){note="Loading "+(it*100).toInt()+"%"}}
-            catch(e:Exception){note="Retry playback"}
-        }}){Text(note)}
+        Button(play){Text("Play and trim")}
     } else {
         androidx.compose.ui.viewinterop.AndroidView(factory={ context->
             android.widget.VideoView(context).apply {
                 player=this
                 setOnPreparedListener {duration=it.duration/1000f;span=0f..duration;start()}
                 setMediaController(android.widget.MediaController(context).also {it.setAnchorView(this)})
-                setVideoPath(local!!.path)
+                setVideoURI(local!!)
             }
         },modifier=Modifier.fillMaxWidth().height(240.dp),onRelease={it.stopPlayback()},update={})
         if(duration>0) {

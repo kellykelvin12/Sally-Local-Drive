@@ -35,6 +35,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert b"Sally test.png" in get("/?tab=gallery").data
     assert b"0796566434" in get("/?tab=about").data
     assert get("/item/download/"+key).data==data
+    for i in range(62):
+        extra=photo.parent/f"file-{i}.txt"
+        extra.write_bytes(str(i).encode())
+        catalog.register(root,extra,hashlib.sha256(extra.read_bytes()).hexdigest())
+    entries=sorted(catalog.entries(root),key=lambda r:-r[1].stat().st_mtime)
+    page=get("/item/open/"+entries[59][0]+"?tab=files&folder=Trip").data
+    assert b'rel="next"' in page and entries[60][0].encode() in page and b'rel="prev"' in page
+    assert b'page=1' in get("/item/open/"+entries[60][0]+"?tab=files&folder=Trip").data
+    assert b'rel="next"' not in get("/item/open/"+key+"?tab=gallery").data
+    assert b'viewer.js' in get("/studio?item="+key).data
     assert get("/item/view/"+key).data==data
     assert get("/item/thumb/"+key).mimetype=="image/jpeg"
     assert get("/item/download/private.txt").status_code==404

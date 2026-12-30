@@ -11,7 +11,7 @@
 <textarea name="body" rows="2" maxlength="2000" required placeholder="Add a comment"></textarea><button name="action" value="comment">Post comment</button></form>
 {% endmacro %}
 {% macro write(id,body) %}<form method="post">{{target(id)}}<textarea name="body" rows="10" maxlength="190000">{{body}}</textarea><button name="action" value="write">Save new version</button></form>{% endmacro %}
-<body><header><div><img src="/logo.png" alt=""><b>Sally Local Drive</b>{% if not guest %}<a href="/family">{{ "Shared" if session.team else session.name }} · Family</a><a href="/">Files</a><a href="/?tab=gallery">Gallery</a><a href="/studio">Studio</a><form action="/logout" method="post"><button>Sign out</button></form>{% endif %}</div></header><main>{% include 'choices.html' %}
+<body>{% if not row and not guest %}<script defer src="/viewer.js"></script>{% endif %}<header><div><img src="/logo.png" alt=""><b>Sally Local Drive</b>{% if not guest %}<a href="/family">{{ "Shared" if session.team else session.name }} · Family</a><a href="/">Files</a><a href="/?tab=gallery">Gallery</a><a href="/studio">Studio</a><form action="/logout" method="post"><button>Sign out</button></form>{% endif %}</div></header><main>{% include 'choices.html' %}
 {% if guest %}
 <h1>{{guest.title}}</h1><p>Shared on this network · {{guest.permission|title}} access</p>
 <div class="cols">{% for f in rows %}<section class="box"><h2>{{f.name}}</h2>{% if f.media %}<img class="hero" loading="lazy" src="{{url_for('guest',token=token,key=f.id,action='thumb')}}" alt="Preview">{% endif %}
@@ -22,7 +22,7 @@
 <datalist id="folders">{% for a in folders %}<option value="{{a}}">{% endfor %}</datalist>
 {% for msg in get_flashed_messages() %}<p class="message">{{msg}}</p>{% endfor %}
 {% if row %}
-<a href="/studio">‹ All items</a><h1>{{row.name}}</h1><p>{{row.rel}} · {{row.date.strftime('%d %b %Y')}} · {{row.size|filesizeformat}}</p>
+{% include 'viewer.html' %}<h1>{{row.name}}</h1><p>{{row.rel}} · {{row.date.strftime('%d %b %Y')}} · {{row.size|filesizeformat}}</p>
 {% if row.kind=='Photos' %}<img class="hero" src="{{url_for('item',key=row.id,action='view')}}" alt="Original">
 {% elif row.kind in ['Audio','Videos'] %}<video class="hero" controls src="{{url_for('item',key=row.id,action='view')}}"></video>{% endif %}
 <form method="post" class="line">{{target(row.id)}}<a class="button" href="{{url_for('item',key=row.id,action='download')}}">Download</a>
@@ -85,7 +85,7 @@
 {% if mode=='stacks' %}<p>Photos with similar visual fingerprints are grouped together. Check each image before taking action.</p>{% endif %}
 {% if mode=='archive' %}<p>Archived items are hidden in Studio and Android. Originals remain available in the PC file browser.</p>{% endif %}
 <form method="post">{{secure()}}
-<details><summary>Organize selected items</summary><input list="albums" name="album" placeholder="Album name"><button name="action" value="album">Assign album</button>
+{% include 'batch.html' %}<details><summary>Organize selected items</summary><input list="albums" name="album" placeholder="Album name"><button name="action" value="album">Assign album</button>
 <button name="action" value="favorite">Favorite</button><button name="action" value="unfavorite">Unfavorite</button>
 <button name="action" value="{{'restore' if mode=='archive' else 'hide'}}">{{'Unarchive' if mode=='archive' else 'Archive'}}</button>
 <p><input list="folders" name="folder" placeholder="Folder/subfolder"><button name="action" value="copy">Copy into folder</button></p></details>
@@ -93,7 +93,7 @@
 <details><summary>Share with a person or team</summary><p><select name="scope"><option value="selected">Selected items</option><option value="album">Live album</option><option value="folder">Live folder</option></select></p><p>For live sharing, enter the folder or album name in Organize above. Future additions are included.</p>{% include 'permissions.html' %}</details>
 <p>{{count}} results · Tap a name to edit or see versions.</p>
 <div class="grid">{% for r in rows %}<article>
-<a href="{{url_for('studio',item=r.id)}}">{% if r.media %}<img loading="lazy" alt="{{r.kind}}" src="{{url_for('item',action='thumb',key=r.id)}}">{% else %}<span class="doc">{{r.kind}}</span>{% endif %}<div class="short">{{'★ ' if r.favorite}}{{r.name}}</div></a>
+<a id="file-{{r.id}}" href="{{url_for('studio',item=r.id,mode=mode,q=q,album=album,year=year)}}">{% if r.media %}<img loading="lazy" alt="{{r.kind}}" src="{{url_for('item',action='thumb',key=r.id)}}">{% else %}<span class="doc">{{r.kind}}</span>{% endif %}<div class="short">{{'★ ' if r.favorite}}{{r.name}}</div></a>
 <label><input type="checkbox" name="key" value="{{r.id}}"><small>{{r.date.strftime('%d %b %Y')}}</small></label>
 <div class="short"><small>{{r.album or r.rel}}</small></div></article>{% endfor %}</div></form>
 <p class="line">{% if page %}<a href="{{url_for('studio',mode=mode,page=page-1,q=q,album=album,year=year)}}">Previous</a>{% endif %}{% if count>(page+1)*48 %}<a href="{{url_for('studio',mode=mode,page=page+1,q=q,album=album,year=year)}}">Next</a>{% endif %}</p>

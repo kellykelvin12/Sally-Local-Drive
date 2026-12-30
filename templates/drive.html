@@ -7,10 +7,15 @@
 <header><div><img src="/logo.png" alt="Sally Local Drive"><b>Sally Local Drive</b>
 {% if not login %}<nav><a href="/family">{{ "Shared" if session.team else session.name }} · Family</a><a href="/studio">Studio</a>{% for t in ['files','gallery','about'] %}<a class="{{ 'active' if t==tab }}" href="/?tab={{t}}">{{t|title}}</a>{% endfor %}</nav><form method="post" action="/logout"><button>Sign out</button></form>{% endif %}</div></header>
 <main>{% include 'choices.html' %}
+{% for msg in get_flashed_messages() %}<p>{{msg}}</p>{% endfor %}
 {% if login %}
 <section class="panel login"><small>SALLY ENTERPRISES</small><h1>Open your drive</h1><p>Sign in with your personal Sally Local Drive account.</p>
 {% if wrong %}<strong>Sign-in failed. Check your details or wait 90 seconds.</strong>{% endif %}
 <form method="post"><input name="name" required placeholder="Username" autocomplete="username"><input type="password" name="password" required placeholder="Password" autocomplete="current-password"><button>Sign in</button></form></section>
+{% elif tab=='trash' %}
+<a href="/">‹ Back to Files</a><h1>Trash</h1><p>Recover items to their original folder. If a name is taken, check Recovered. Files on the phone are unchanged and may back up again.</p>
+<form method="post"><input type="hidden" name="nonce" value="{{nonce}}"><button name="action" value="recover">Recover selected</button>
+{% for r in recycled %}<label class="row"><input style="flex:none" type="checkbox" name="key" value="{{r.id}}">{{r.path}}</label>{% else %}<p>Trash is empty.</p>{% endfor %}</form>
 {% elif about %}
 <section class="panel about">
 <style>
@@ -37,7 +42,7 @@
 {% if loop.first %}<small>Kenya · {{fields[4]}}<br>International · {{fields[6]}}</small>{% endif %}
 </div>{% endfor %}
 </section>
-{% elif tab=='open' %}
+{% elif tab=='open' %}{% include 'viewer.html' %}
 <h1>{{name}}</h1><a href="{{ url_for('studio',item=key) }}">Details, editing and sharing →</a>
 {% if kind=='Photos' %}<img class="viewer" alt="Preview unavailable" src="{{url_for('item',action='view',key=key)}}">
 {% elif kind in ['Videos','Audio'] %}<video controls class="viewer" src="{{url_for('item',action='view',key=key)}}"></video>{% endif %}
@@ -48,10 +53,12 @@
 {% if folder %}<p><a href="{{url_for('index',folder=parent)}}">← Up one folder</a></p>{% endif %}
 {% for sub in folders %}<a class="row" href="{{url_for('index',folder=prefix+sub)}}"><b class="grow">{{sub}}</b>Folder ›</a>{% endfor %}
 {% if not rows and not folders %}<p>No matching backups.</p>{% endif %}
+<script defer src="/viewer.js"></script>
+<form id="batch" method="post" action="/batch"><input type="hidden" name="nonce" value="{{nonce}}">{% include 'batch.html' %}</form>
 {% if tab=='gallery' %}<p></p><div class="grid">{% endif %}
 {% for f in rows %}
-{% if tab=='gallery' %}<a class="tile" href="{{url_for('item',action='open',key=f.key)}}"><img loading="lazy" alt="{{f.kind}}" src="{{url_for('item',action='thumb',key=f.key)}}"><span>{{'▶ ' if f.kind=='Videos'}}{{f.name}}</span></a>
-{% else %}<div class="row"><div class="grow"><a href="{{url_for('item',action='open',key=f.key)}}">{{f.name}}</a><br><small>{{f.kind}} · {{f.size|filesizeformat}}</small></div><a href="{{url_for('item',action='download',key=f.key)}}">Download</a></div>{% endif %}
+{% if tab=='gallery' %}<div class="tile"><input aria-label="Select {{f.name}}" type="checkbox" form="batch" name="key" value="{{f.key}}"><a id="file-{{f.key}}" href="{{url_for('item',action='open',key=f.key,tab=tab,folder=folder,q=query)}}"><img loading="lazy" alt="{{f.kind}}" src="{{url_for('item',action='thumb',key=f.key)}}"><span>{{'▶ ' if f.kind=='Videos'}}{{f.name}}</span></a></div>
+{% else %}<div class="row" id="file-{{f.key}}"><input aria-label="Select {{f.name}}" style="flex:none" form="batch" type="checkbox" name="key" value="{{f.key}}"><div class="grow"><a href="{{url_for('item',action='open',key=f.key,tab=tab,folder=folder,q=query)}}">{{f.name}}</a><br><small>{{f.kind}} · {{f.size|filesizeformat}}</small></div><a href="{{url_for('item',action='download',key=f.key)}}">Download</a></div>{% endif %}
 {% endfor %}
 {% if tab=='gallery' %}</div>{% endif %}
 <p class="bar">{% if page %}<a href="{{url_for('index',tab=tab,q=query,folder=folder,page=page-1)}}">← Previous</a>{% endif %}{% if more %}<a href="{{url_for('index',tab=tab,q=query,folder=folder,page=page+1)}}">Next →</a>{% endif %}</p>

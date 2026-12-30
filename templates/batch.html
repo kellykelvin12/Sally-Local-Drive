@@ -1,0 +1,14 @@
+<div class="batchbar">
+<button type="button" class="choose">Select page</button><strong class="total">0 selected</strong>
+{% if not session.team or g.user.owner %}<a href="/batch">Trash</a>{% endif %}
+<div class="ops" hidden>
+<button formaction="/batch" name="action" value="zip">Download ZIP</button>
+<input name="destination" placeholder="Copy to PC folder" aria-label="Copy destination"><button formaction="/batch" name="action" value="duplicate">Copy</button>
+{% if not session.team or g.user.owner %}<button formaction="/batch" name="action" value="trash">Delete</button>{% endif %}
+</div></div>
+<style>
+.batchbar{position:sticky;top:0;z-index:3;background:var(--card);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;margin:12px 0;border-radius:12px}
+.ops:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+input[name=key]{width:22px;height:22px;cursor:pointer}
+.tile:has(:checked),.row:has(:checked),article:has(:checked){outline:2px solid var(--accent)}
+</style>

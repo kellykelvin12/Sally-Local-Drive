@@ -108,6 +108,9 @@ def create_app(base,accounts):
 
     @app.get("/")
     def index():
+        return listing()
+
+    def listing(opened=None):
         root=g.drive
         tab=request.args.get("tab","files")
         if tab=="about":
@@ -131,6 +134,15 @@ def create_app(base,accounts):
             rows.append(dict(key=key,name=rel if query else rel.split("/")[-1],kind=kind,size=stat.st_size,date=stat.st_mtime))
         rows.sort(key=lambda item:-item["date"])
         page=max(0,request.args.get("page",0,type=int))
+        if opened:
+            key,name,kind=opened
+            if "tab" not in request.args:
+                rel=next((r for k,_,r,_ in catalog.entries(root) if k==key),"")
+                if "/" in rel:
+                    return redirect(url_for("item",action="open",key=key,tab="files",folder=rel.rpartition("/")[0]))
+            def link(k):return url_for("item",action="open",key=k,folder=folder,q=query,tab=tab)
+            nav=workspace.navigation(rows,"key",key,link,lambda n:url_for("index",folder=folder,q=query,tab=tab,page=n//60,_anchor="file-"+key))
+            return render_template("drive.html",tab="open",key=key,name=name,kind=kind,nav=nav)
         return render_template("drive.html",tab=tab,query=query,folder=folder,prefix=prefix,
             folders=sorted(folders),parent=folder.rpartition("/")[0],rows=rows[page*60:page*60+60],
             page=page,more=len(rows)>(page+1)*60)
@@ -156,8 +168,31 @@ def create_app(base,accounts):
                 abort(415)
             return send_file(file,mimetype=mime,conditional=True)
         if action=="open":
-            return render_template("drive.html",tab="open",key=key,name=name,kind=library.kind(file))
+            return listing((key,name,library.kind(file)))
         abort(404)
+    @app.get("/viewer.js")
+    def viewer_script():
+        return send_file(BASE/"templates/viewer.js",mimetype="application/javascript")
+
+    @app.route("/batch",methods=["GET","POST"])
+    def batch():
+        import batch_files
+        from flask import flash
+        root=g.drive
+        if request.method=="POST":
+            if not session.get("nonce") or request.form.get("nonce")!=session["nonce"]:abort(403)
+            keys=request.form.getlist("key")
+            action=request.form.get("action")
+            if action=="zip" and keys:
+                return send_file(batch_files.archive(root,keys),as_attachment=True,download_name="Sally-files.zip",mimetype="application/zip")
+            if action not in ("trash","recover","duplicate"):abort(400)
+            if session.get("team") and action!="duplicate" and not g.user["owner"]:abort(403)
+            try:flash(batch_files.run(root,action,keys,request.form.get("destination","")))
+            except ValueError as e:flash(str(e))
+            return redirect(url_for("batch") if action in ("trash","recover") else url_for("index"))
+        if session.get("team") and not g.user["owner"]:abort(403)
+        return render_template("drive.html",tab="trash",recycled=batch_files.listing(root))
+
     @app.get("/appearance.js")
     def appearance():
         return send_file(BASE/"templates/appearance.js",mimetype="application/javascript")

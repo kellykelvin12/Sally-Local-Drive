@@ -50,7 +50,7 @@ def target_for(root,meta):
     parts=meta["folders"]
     if not isinstance(parts,list) or not 1<=len(parts)<=80:
         raise ValueError("Invalid source folders")
-    if clean(parts[0]).lower() in ("sally family",".sally-incoming"):raise ValueError("Reserved folder")
+    if clean(parts[0]).lower() in ("sally family",".sally-incoming",".sally-trash"):raise ValueError("Reserved folder")
     parent=root
     for part in parts:
         parent=parent/clean(part)

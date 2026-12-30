@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as d, r.socketserver.ThreadingTCPServer(("127
                 if stream.readline()!=b"OK\n":
                     return None
                 s.sendall((json.dumps(dict(op=op,id=key,name=name,fields=dict(offset=offset)))+"\n").encode())
-                if op=="list":
+                if op in ("list","inventory"):
                     return [json.loads(line) for line in stream]
                 header=json.loads(stream.readline())
                 return header,stream.read()
@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as d, r.socketserver.ThreadingTCPServer(("127
     (server.folder/key).write_bytes(raw)
     (server.folder/"private.txt").write_text("do not list")
     assert request("list",token="wrong") is None
+    manifest=request("inventory")
+    assert manifest[-1]["end"] and any(i.get("digest")==key[:24] and i["size"]==len(raw) for i in manifest)
     entries=request("list")
     assert len(entries)==3 and entries[-1]["end"]
     assert any(row.get("id")==key and row["kind"]=="Photos" for row in entries)

@@ -35,10 +35,10 @@ fun LibraryShell(mode:String,onMode:(String)->Unit,setup:@Composable ()->Unit) {
     var reload by remember { mutableIntStateOf(0) }
     var files by remember { mutableStateOf<List<Remote>?>(null) }
     var error by remember { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+
     var offline by remember { mutableStateOf(false) }
     if(offline) OfflinePanel { offline=false }
-    val item=files?.find { it.id==selected }
+
     LaunchedEffect(reload,page>=2) {
         if(page<2) {
             files=null
@@ -50,13 +50,10 @@ fun LibraryShell(mode:String,onMode:(String)->Unit,setup:@Composable ()->Unit) {
             }
         }
     }
-    if(item!=null) {
-        Detail(library,item,{ updated -> files=files?.map { if(it.id==updated.id) updated else it } }) { selected=null }
-        return
-    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Box(Modifier.weight(1f)) {
-            if(page==3) DriveSettings(mode,onMode)
+            if(page==4) PhoneFiles(library)
+            else if(page==3) DriveSettings(mode,onMode)
             else if(page==2) setup()
             else Column {
                 Row(Modifier.fillMaxWidth().padding(18.dp,12.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -79,12 +76,12 @@ fun LibraryShell(mode:String,onMode:(String)->Unit,setup:@Composable ()->Unit) {
                         Button(onClick={reload++}) { Text("Retry") }
                     }
                     files==null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else -> Browser(library,files!!,page==0) { selected=it.id }
+                    else -> Browser(library,files!!,page==0,{ reload++ }) { updated -> files=files?.map { if(it.id==updated.id) updated else it } }
                 }
             }
         }
         NavigationBar(windowInsets=WindowInsets(0)) {
-            listOf("Gallery","Files","Backup","Settings").forEachIndexed { index,title ->
+            listOf("Gallery","Files","Backup","Settings","Phone").forEachIndexed { index,title ->
                 NavigationBarItem(selected=page==index,onClick={page=index},label={Text(title)},icon={
                     val c=LocalContentColor.current
                     Canvas(Modifier.size(24.dp)) {
@@ -97,6 +94,7 @@ fun LibraryShell(mode:String,onMode:(String)->Unit,setup:@Composable ()->Unit) {
                                 drawRoundRect(c,Offset(2*u,6*u),Size(20*u,14*u),CornerRadius(2*u),style=stroke)
                                 drawRoundRect(c,Offset(2*u,3*u),Size(9*u,5*u),CornerRadius(2*u))
                             }
+                            4 -> drawRoundRect(c,Offset(5*u,u),Size(14*u,22*u),CornerRadius(3*u),style=stroke)
                             3 -> {
                                 for(y in listOf(5,12,19)) {
                                     drawLine(c,Offset(2*u,y*u),Offset(22*u,y*u),1.8f*u)
@@ -117,7 +115,10 @@ fun LibraryShell(mode:String,onMode:(String)->Unit,setup:@Composable ()->Unit) {
 }
 
 @Composable
-private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,pick:(Remote)->Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,refresh:()->Unit,update:(Remote)->Unit) {
+    var selected by rememberSaveable(gallery){mutableStateOf<String?>(null)}
+    fun pick(f:Remote){selected=f.id}
     var query by rememberSaveable(gallery) { mutableStateOf("") }
     var category by rememberSaveable(gallery) { mutableStateOf("All") }
     var path by rememberSaveable(gallery) { mutableStateOf("") }
@@ -130,6 +131,43 @@ private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,pick:(Remote)->
     val scope=rememberCoroutineScope()
     var notice by remember { mutableStateOf("") }
     var running by remember { mutableStateOf<Job?>(null) }
+    var trash by remember {mutableStateOf(false)}
+    var confirm by remember {mutableStateOf(false)}
+    var copying by remember {mutableStateOf(false)}
+    var destination by remember {mutableStateOf("Copies")}
+    fun execute(action:String) {
+        val batch=all.filter {it.id in chosen}
+        notice="Preparing ${batch.size} files…"
+        running=scope.launch {
+            try {
+                if(action=="offline") {
+                    batch.forEachIndexed {i,item->
+                        val local=lib.download(item){notice="Saving offline ${i+1}/${batch.size} · ${(it*100).toInt()}%"}
+                        saveOffline(lib.context,local,item)
+                    }
+                    notice="Saved ${batch.size} files offline"
+                } else {
+                    var count=0
+                    for(part in batch.chunked(100)) {
+                        notice="Working · $count of ${batch.size}"
+                        lib.studioCall(org.json.JSONObject().put("action",action).put("key",org.json.JSONArray(part.map {it.id})).put("folder",destination))
+                        count+=part.size
+                    }
+                    notice="Completed $count files"
+                }
+                chosen.clear();choosing=false
+                if(action!="offline")refresh()
+            } catch(e:Exception){ensureActive();notice=e.message ?: "Check the receiver"}
+            finally {running=null}
+        }
+    }
+    if(trash) TrashDialog(lib,{trash=false},refresh)
+    if(confirm) ConfirmTrash(chosen.size,{confirm=false},{confirm=false;execute("trash")})
+    if(copying) AlertDialog(onDismissRequest={copying=false},title={Text("Copy ${chosen.size} files on PC")},text={
+        Column { Text("Existing folder paths will be kept inside this folder.")
+            OutlinedTextField(destination,{destination=it},label={Text("Destination folder")}) }
+    },confirmButton={TextButton({copying=false;execute("duplicate")},enabled=destination.isNotBlank()){Text("Copy")}},
+        dismissButton={TextButton({copying=false}){Text("Cancel")}})
     val restore=rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
         if(uri!=null) {
             val batch=all.filter { it.id in chosen }
@@ -142,7 +180,7 @@ private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,pick:(Remote)->
             }
         }
     }
-    if(running!=null) AlertDialog(onDismissRequest={},title={Text("Restoring to phone")},text={Column {
+    if(running!=null) AlertDialog(onDismissRequest={},title={Text("Selected files")},text={Column {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(notice)
     }},confirmButton={TextButton({running?.cancel();notice="Stopped. Completed copies were kept."}) {Text("Stop")}})
@@ -194,16 +232,35 @@ private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,pick:(Remote)->
         val format=SimpleDateFormat("EEE, d MMM yyyy",Locale.getDefault())
         matches.filter { !tree || it.folder==path }.groupBy { format.format(Date(it.date)) }
     }
+    val sequence=remember(groups){groups.values.flatten()}
+    val position=sequence.indexOfFirst {it.id==selected}
+    if(position>=0) {
+        androidx.compose.ui.window.Dialog(onDismissRequest={selected=null},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+            Surface(Modifier.fillMaxSize()) {
+                key(selected) { Detail(lib,sequence[position],update,position,sequence.size,{selected=sequence[it].id}){selected=null} }
+            }
+        }
+    }
     Column {
         Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
             if(choosing) {
                 TextButton({choosing=false;chosen.clear()}) { Text("Cancel") }
-                TextButton({toggle(matches)}) {Text(if(matches.all { it.id in chosen }) "Clear" else "All")}
+                TextButton({toggle(matches)},enabled=matches.isNotEmpty()) {Text(if(matches.all { it.id in chosen }) "Clear" else "All")}
                 Spacer(Modifier.weight(1f))
-                Button({restore.launch(null)},enabled=chosen.isNotEmpty()) { Text("Restore ("+chosen.size+")") }
+                Text("${chosen.size} selected",style=MaterialTheme.typography.labelLarge)
             } else {
                 OutlinedTextField(query,{query=it},Modifier.weight(1f),placeholder={Text(if(gallery) "People, objects or text" else "Search files or folders")},singleLine=true,shape=RoundedCornerShape(24.dp))
                 TextButton({choosing=true;notice=""}) { Text("Select") }
+                TextButton({trash=true}) {Text("Trash")}
+            }
+        }
+        if(choosing && chosen.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Button({restore.launch(null)}){Text("Restore")}
+                OutlinedButton({copying=true}){Text("Copy")}
+                OutlinedButton({execute("offline")}){Text("Make offline")}
+                TextButton({execute("favorite")}){Text("Favorite")}
+                TextButton({confirm=true}){Text("Delete",color=MaterialTheme.colorScheme.error)}
             }
         }
         if(notice!="" && running==null) Text(notice,Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.primary)
@@ -248,7 +305,7 @@ private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,pick:(Remote)->
                 horizontalArrangement=Arrangement.spacedBy(3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 dirs.forEach { (folder,children) ->
                     item(key="dir/"+folder) {
-                        Row(Modifier.fillMaxWidth().clickable { path=prefix+folder }.padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().combinedClickable(onClick={if(choosing)toggle(children) else path=prefix+folder},onLongClick={toggle(children)}).padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
                                 val blue=MaterialTheme.colorScheme.primary
                                 Canvas(Modifier.size(28.dp)) {
@@ -266,15 +323,18 @@ private fun Browser(lib:Library,all:List<Remote>,gallery:Boolean,pick:(Remote)->
                 }
                 groups.forEach { (day,entries) ->
                     item(span={GridItemSpan(maxLineSpan)}) {
-                        Text(day,Modifier.padding(16.dp,12.dp),style=MaterialTheme.typography.titleSmall)
+                        Row(Modifier.fillMaxWidth().clickable(enabled=choosing){toggle(entries)},verticalAlignment=Alignment.CenterVertically) {
+                            Text(day,Modifier.weight(1f).padding(16.dp,12.dp),style=MaterialTheme.typography.titleSmall)
+                            if(choosing) Checkbox(entries.all {it.id in chosen},{toggle(entries)})
+                        }
                     }
                     items(entries,key={it.id}) { f ->
                         val click=Modifier.combinedClickable(onClick={if(choosing) toggle(listOf(f)) else pick(f)},onLongClick={toggle(listOf(f))})
-                        if(gallery) Box(Modifier.aspectRatio(1f).then(click)) {
+                        if(gallery) Box(Modifier.aspectRatio(1f).then(if(f.id in chosen) Modifier.border(4.dp,MaterialTheme.colorScheme.primary) else Modifier).then(click)) {
                             Picture(lib,f,false)
                             if(f.kind=="Videos") Text("▶ Video",Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(.65f),RoundedCornerShape(6.dp)).padding(4.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
                             if(choosing) Checkbox(f.id in chosen,{toggle(listOf(f))},Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp).background(Color.White.copy(.9f),androidx.compose.foundation.shape.CircleShape))
-                        } else Row(Modifier.fillMaxWidth().then(click).padding(16.dp,8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        } else Row(Modifier.fillMaxWidth().background(if(f.id in chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).then(click).padding(16.dp,8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),contentAlignment=Alignment.Center) {
                                 if(f.media) Picture(lib,f,false) else Text(f.name.substringAfterLast('.',"FILE").uppercase().take(5),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSecondaryContainer)
                             }
@@ -325,7 +385,7 @@ internal fun Picture(lib:Library,file:Remote,large:Boolean,original:Bitmap?=null
 }
 
 @Composable
-private fun Detail(lib:Library,file:Remote,update:(Remote)->Unit,close:()->Unit) {
+private fun Detail(lib:Library,file:Remote,update:(Remote)->Unit,position:Int,count:Int,move:(Int)->Unit,close:()->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -352,8 +412,9 @@ private fun Detail(lib:Library,file:Remote,update:(Remote)->Unit,close:()->Unit)
         }
     }
     var playing by remember { mutableStateOf<java.io.File?>(null) }
-    var full by remember { mutableStateOf<Bitmap?>(null) }
-    var external by remember { mutableStateOf(false) }
+    var mediaUri by remember {mutableStateOf<android.net.Uri?>(null)}
+    val play=rememberPlay(lib,file){mediaUri=it;message=""}
+
     var albumDialog by remember { mutableStateOf(false) }
     fun mark(op:String,v:String) {
         scope.launch {
@@ -381,40 +442,12 @@ private fun Detail(lib:Library,file:Remote,update:(Remote)->Unit,close:()->Unit)
                 message=""
                 if(extra=="Share") context.localAction(local,file.mime,true)
                 else if(extra=="Offline") {
-                    withContext(Dispatchers.IO) {
-                        val dir=java.io.File(context.offlineFolder(),file.id.take(24)).apply {mkdirs()}
-                        val tmp=java.io.File.createTempFile("save",".partial",dir)
-                        try {
-                            local.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                            check(tmp.renameTo(java.io.File(dir,file.name)))
-                        } finally { tmp.delete() }
-                    }
+                    saveOffline(context,local,file)
                     message="Available in Offline"
                 } else if(restore) {
                     pending=local.absolutePath
                     save.launch(file.name)
-                } else if(file.kind=="Videos" && !external) {
-                    playing=local
-                    external=true
-                } else if(file.kind=="Photos" && !external) {
-                    full=withContext(Dispatchers.IO) {
-                        val opts=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                        android.graphics.BitmapFactory.decodeFile(local.path,opts)
-                        opts.inJustDecodeBounds=false
-                        opts.inSampleSize=1
-                        while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize>4096) opts.inSampleSize*=2
-                        if(android.os.Build.VERSION.SDK_INT>=28) {
-                            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(local)) { decoder,_,_ ->
-                                decoder.setTargetSampleSize(opts.inSampleSize)
-                            }
-                        } else android.graphics.BitmapFactory.decodeFile(local.path,opts)
-                    }
-                    external=true
-                    message=if(full==null) "Try another viewer" else "Original opened"
-                } else {
-                    val uri=FileProvider.getUriForFile(context,context.packageName+".views",local)
-                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,file.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                }
+                } else playing=local
             } catch(e:android.content.ActivityNotFoundException) { message="No viewer installed. Use Restore to save a copy." }
             catch(e:Exception) { message=e.message ?: "Download failed" }
             finally { busy=false }
@@ -425,35 +458,24 @@ private fun Detail(lib:Library,file:Remote,update:(Remote)->Unit,close:()->Unit)
             TextButton({context.studio(file.id)},enabled=!busy) {Text("Edit in Studio")}
             TextButton({mark("star",(!file.favorite).toString())},enabled=!busy) {Text(if(file.favorite) "★ Saved" else "☆ Favorite")}
         }
-        TextButton(onClick=close,enabled=!busy) { Text("‹  Back to library") }
+        NavigationStrip(position,count,close,move,!busy)
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
-            if(playing!=null) {
-                androidx.compose.ui.viewinterop.AndroidView(factory={ context ->
-                    android.widget.VideoView(context).apply {
-                        setMediaController(android.widget.MediaController(context).also { it.setAnchorView(this) })
-                        setOnErrorListener { _,_,_ ->
-                            playing=null
-                            external=true
-                            message="Try another video player"
-                            true
-                        }
-                        setVideoPath(playing!!.path)
-                        start()
-                    }
-                },modifier=Modifier.fillMaxSize(),onRelease={it.stopPlayback()},update={})
-            } else if(file.media) Picture(lib,file,true,full) else Text(file.name.substringAfterLast('.', "FILE").uppercase().take(8),style=MaterialTheme.typography.headlineLarge)
+            if(mediaUri!=null) NativePreview(java.io.File(file.name),mediaUri) else if(playing!=null) NativePreview(playing!!) else if(file.media) Picture(lib,file,true) else Text(file.name.substringAfterLast('.', "FILE").uppercase().take(8),style=MaterialTheme.typography.headlineLarge)
         }
         Text(file.name,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
         Text(Formatter.formatFileSize(context,file.size)+"  ·  Date "+java.text.DateFormat.getDateInstance().format(Date(file.date)))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton({albumDialog=true},enabled=!busy) {Text(file.album.ifEmpty {"+ Album"})}
             TextButton({fetch(false,"Offline")},enabled=!busy) {Text("Offline")}
+            playing?.let { local ->
+                TextButton({ runCatching {context.localAction(local,file.mime,false)}.onFailure {message="No compatible app installed"} }) {Text("Open with…")}
+            }
             TextButton({fetch(false,"Share")},enabled=!busy) {Text("Share copy")}
         }
         if(busy) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())
         if(message.isNotBlank()) Text(message,maxLines=3)
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            OutlinedButton({fetch(false)},Modifier.weight(1f),enabled=!busy) { Text(if(external) "Open with" else if(file.kind=="Videos") "Play" else "Open") }
+            OutlinedButton({if(file.kind in listOf("Videos","Audio"))play() else fetch(false)},Modifier.weight(1f),enabled=!busy) { Text(if(file.kind in listOf("Videos","Audio")) "Play" else "Open") }
             Button({fetch(true)},Modifier.weight(1f),enabled=!busy) { Text("Restore") }
         }
     }

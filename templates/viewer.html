@@ -1,0 +1,8 @@
+<script defer src="/viewer.js"></script>
+<div class="bar" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0">
+<a class="button btn" href="{{nav.back}}">‹ Back</a>
+{% if nav.position %}
+{% if nav.prev %}<a rel="prev" href="{{nav.prev}}">← Previous</a>{% endif %}
+<small>{{nav.position}} of {{nav.count}}</small>
+{% if nav.next %}<a rel="next" href="{{nav.next}}">Next →</a>{% endif %}
+{% endif %}</div>

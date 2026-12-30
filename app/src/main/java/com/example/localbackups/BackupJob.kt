@@ -56,6 +56,40 @@ class BackupJob: JobService() {
 
 
         val (pin,secret) = prefs.getString("code","")!!.split("-")
+        data class Entry(val uri:Uri,val parts:List<String>,val name:String,val bytes:Long)
+        val queue=mutableListOf<Entry>()
+        status("Counting files and estimating backup size…")
+            fun walk(tree:Uri,id:String,parts:List<String>) {
+                val children = Docs.buildChildDocumentsUriUsingTree(tree,id)
+                val cols = arrayOf(Doc.COLUMN_DOCUMENT_ID,Doc.COLUMN_DISPLAY_NAME,Doc.COLUMN_MIME_TYPE,Doc.COLUMN_SIZE)
+                checkNotNull(contentResolver.query(children,cols,null,null,null)).use { rows ->
+                    while(rows.moveToNext()) {
+                        check(!Thread.currentThread().isInterrupted && driveHost()==host) { "Connection changed" }
+                        val child = rows.getString(0)
+                        if(rows.getString(2)==Doc.MIME_TYPE_DIR) {
+                            if(rows.getString(1)==".SallyPhoneTrash")continue
+                            walk(tree,child,parts+rows.getString(1))
+                            continue
+                        }
+                        val uri = Docs.buildDocumentUriUsingTree(tree,child)
+                        queue.add(Entry(uri,parts,rows.getString(1),rows.getLong(3).coerceAtLeast(0)))
+                    }
+                }
+            }
+            for(s in prefs.getStringSet("folders",emptySet())!!) {
+                val tree = Uri.parse(s)
+                val root=Docs.getTreeDocumentId(tree)
+                val parts=if(tree.authority=="com.android.externalstorage.documents") {
+                    root.substringAfter(':').split('/').filter { it.isNotBlank() }
+                } else emptyList()
+                val folder=if(parts.isEmpty()) {
+                    val uri=Docs.buildDocumentUriUsingTree(tree,root)
+                    contentResolver.query(uri,arrayOf(Doc.COLUMN_DISPLAY_NAME),null,null,null)?.use {
+                        if(it.moveToFirst()) it.getString(0) else null
+                    } ?: "Phone"
+                } else parts.last()
+                walk(tree,root,parts.ifEmpty { listOf(folder) })
+            }
         status("Connecting to PC…")
         val client = pinned(pin).createSocket() as SSLSocket
         socket = client
@@ -74,19 +108,12 @@ class BackupJob: JobService() {
             var saved = 0
             var skipped = 0
             val buffer = ByteArray(131072)
-            fun walk(tree:Uri,id:String,parts:List<String>) {
-                val children = Docs.buildChildDocumentsUriUsingTree(tree,id)
-                val cols = arrayOf(Doc.COLUMN_DOCUMENT_ID,Doc.COLUMN_DISPLAY_NAME,Doc.COLUMN_MIME_TYPE)
-                checkNotNull(contentResolver.query(children,cols,null,null,null)).use { rows ->
-                    while(rows.moveToNext()) {
-                        check(!Thread.currentThread().isInterrupted && driveHost()==host) { "Connection changed" }
-                        val child = rows.getString(0)
-                        if(rows.getString(2)==Doc.MIME_TYPE_DIR) {
-                            walk(tree,child,parts+rows.getString(1))
-                            continue
-                        }
-                        val uri = Docs.buildDocumentUriUsingTree(tree,child)
-                        status("Checking files • $saved saved, $skipped already on PC")
+            val meter=TransferMeter(queue.sumOf {it.bytes})
+            var done=0L
+            for((index,entry) in queue.withIndex()) {
+                        val (uri,parts,name,expected)=entry
+                        val label="${index+1}/${queue.size} · $name"
+                        meter.update(done,0,"Checking $label")?.let {status(it)}
                         val hash = MessageDigest.getInstance("SHA-256")
                         var size = 0L
                         checkNotNull(contentResolver.openInputStream(uri)).use { file ->
@@ -97,7 +124,8 @@ class BackupJob: JobService() {
                                 size += n
                             }
                         }
-                        val meta = JSONObject().put("resume",true).put("folders",org.json.JSONArray(parts)).put("name",rows.getString(1)).put("size",size).put("hash",hash.digest().hex())
+                        val digest=hash.digest().hex()
+                        val meta = JSONObject().put("resume",true).put("folders",org.json.JSONArray(parts)).put("name",name).put("size",size).put("hash",digest)
                         val answer=send(meta.toString())
                         if(answer=="SKIP") skipped++
                         else {
@@ -117,28 +145,18 @@ class BackupJob: JobService() {
                                     check(count>0 && sent+count<=size)
                                     out.write(buffer,0,count)
                                     sent+=count
+                                    meter.update(done+sent,count.toLong(),"Uploading $label")?.let {status(it)}
                                 }
                             }
                             out.flush()
                             check(input.readLine()=="OK")
                             saved++
                         }
-                    }
-                }
-            }
-            for(s in prefs.getStringSet("folders",emptySet())!!) {
-                val tree = Uri.parse(s)
-                val root=Docs.getTreeDocumentId(tree)
-                val parts=if(tree.authority=="com.android.externalstorage.documents") {
-                    root.substringAfter(':').split('/').filter { it.isNotBlank() }
-                } else emptyList()
-                val folder=if(parts.isEmpty()) {
-                    val uri=Docs.buildDocumentUriUsingTree(tree,root)
-                    contentResolver.query(uri,arrayOf(Doc.COLUMN_DISPLAY_NAME),null,null,null)?.use {
-                        if(it.moveToFirst()) it.getString(0) else null
-                    } ?: "Phone"
-                } else parts.last()
-                walk(tree,root,parts.ifEmpty { listOf(folder) })
+                        if(uri.authority!="com.android.externalstorage.documents" || name!=meta.getString("name") ||
+                            name.substringAfterLast('.').lowercase() in setOf("mp4","mov","mkv","3gp","m4v","webm","avi","aac","wav","m4a","ogg","mp3","flac")){
+                            prefs.edit().putString(sourceKey(prefs.getString("lastAccount","").orEmpty(),digest),uri.toString()).apply()
+                        }
+                        done+=expected
             }
             status("$saved saved, $skipped already on PC\n" + java.text.DateFormat.getDateTimeInstance().format(Date()))
         }

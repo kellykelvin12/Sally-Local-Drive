@@ -40,6 +40,11 @@ def preview(file, edge):
 
 def browse(folder, conn, meta):
     op = meta["op"]
+    if op=="inventory":
+        for key,file,rel,digest in catalog.entries(folder):
+            line(conn,dict(size=file.stat().st_size,digest=key[:64] if len(key)==129 and key[64]=="." else digest))
+        line(conn,dict(end=True))
+        return
     if op == "list":
         with catalog.db(folder) as con:
             names=dict(con.execute("SELECT id,name FROM people"))

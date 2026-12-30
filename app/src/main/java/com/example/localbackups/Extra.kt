@@ -31,6 +31,13 @@ fun OfflinePanel(close:()->Unit) {
     val ctx=LocalContext.current
     val folder=ctx.offlineFolder()
     var copies by remember { mutableStateOf(folder.walk().filter { it.isFile && !it.name.endsWith(".partial") }.toList()) }
+    var viewing by remember {mutableStateOf<File?>(null)}
+    viewing?.let { current ->
+        androidx.compose.ui.window.Dialog(onDismissRequest={viewing=null},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            Surface(Modifier.fillMaxSize()){LocalViewer(copies,current){viewing=null}}
+        }
+        return
+    }
     var editing by remember { mutableStateOf<File?>(null) }
     editing?.let { current ->
         var body by remember(current) { mutableStateOf(current.readText()) }
@@ -59,10 +66,7 @@ fun OfflinePanel(close:()->Unit) {
                     if(f.extension.lowercase() in setOf("txt","md","csv") && f.length()<200000)
                         TextButton({editing=f}) {Text("Edit")}
                     TextButton({ctx.localAction(f,android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*",true)}) {Text("Share")}
-                    TextButton({
-                        runCatching { ctx.localAction(f,android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*",false) }
-                            .onFailure { android.widget.Toast.makeText(ctx,"No compatible viewer installed",1).show() }
-                    }) { Text("Open") }
+                    TextButton({viewing=f}) { Text("Open") }
                     TextButton({if(f.delete()) copies=copies-f}) { Text("Remove offline copy") }
                 }
                 HorizontalDivider()

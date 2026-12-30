@@ -15,6 +15,11 @@ def run(accounts,name,meta,stream):
     accounts.ensure_index(root)
     f=MultiDict(meta.get("fields",{}))
     action=f.get("action","list")
+    if action in ("trash","recover","trashlist","duplicate"):
+        import batch_files
+        if team and action!="duplicate" and name!=accounts.owner():raise ValueError("Only the owner can manage shared trash")
+        if action=="trashlist":return dict(rows=batch_files.listing(root))
+        return dict(message=batch_files.run(root,action,f.getlist("key"),f.get("folder","")))
     rows=workspace.records(root)
     byid={r["id"]:r for r in rows}
     key=f.get("key","")

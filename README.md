@@ -6,6 +6,8 @@ Back up photos, videos and files from Android to a folder on your Windows PC. Yo
 
 The Windows receiver is unsigned. The Android app is a debug build. Download the two files above to get started.
 
+**Updating from 1.0?** Close the old receiver after transfers finish, replace the EXE and install the new APK over the previous app. Update both devices for backup ticks, file navigation and Trash. The Phone tab optionally requests shared storage access. Automatic uploads are still limited to folders you select. [Playback, multi-select and recovery](STUDIO.md#phone-files-playback-and-batch-actions)
+
 **For a first backup, complete steps 1–4.** You do not need Python, Android Studio, a Google account or a VPN. If you clicked **Connect Google** and saw a message about a JSON file, close the message and continue with step 1.
 
 ## 1. Start the Windows receiver
